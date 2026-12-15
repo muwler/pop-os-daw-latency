@@ -3,38 +3,38 @@
 # latency-on.sh — Enable low latency audio mode for DAW work
 # Usage: latency-on.sh [-alsa] [-noschedule] [-exclusive] [quantum] [samplerate]
 #
-#   Uden flag: low latency med ALLE lydkort tændt, Behringer UMC204HD i
-#   PipeWire og system76-scheduler kørende (DAW'erne er undtaget).
-#   CPU'en holdes altid ude af dybe C-states (/dev/cpu_dma_latency = 0) —
-#   det samme som REAPERs "Disable power management", men for alle DAW'er.
-#   Hvert flag gælder kun for denne kørsel — kør uden flaget for at ophæve det.
+#   Without flags: low latency with ALL sound cards on, the Behringer UMC204HD in
+#   PipeWire and system76-scheduler running (the DAWs are excluded).
+#   The CPU is always kept out of deep C-states (/dev/cpu_dma_latency = 0) —
+#   the same as REAPER's "Disable power management", but for every DAW.
+#   Each flag applies to this run only — run without the flag to undo it.
 #
-#   -alsa        Behringer'en UDE af PipeWire (ren ALSA direkte i DAW'en)
+#   -alsa        Behringer OUT of PipeWire (pure ALSA, directly in the DAW)
 #   -noschedule  Stop system76-scheduler
-#   -exclusive   Sluk alle andre lydkort (intern lydchip, HDMI)
-#   Wireplumber genstartes kun hvis Behringer'ens tilstand faktisk skifter.
+#   -exclusive   Turn off all other sound cards (internal audio chip, HDMI)
+#   WirePlumber is only restarted if the Behringer's state actually changes.
 #
 # Examples:
-#   latency-on.sh               → PipeWire, 48000/512, alt tændt
+#   latency-on.sh               → PipeWire, 48000/512, everything on
 #   latency-on.sh 128           → PipeWire, quantum 128
 #   latency-on.sh 128 44100     → PipeWire, quantum 128, rate 44100
-#   latency-on.sh -alsa         → Behringer til ren ALSA
-#   latency-on.sh -alsa -exclusive -noschedule  → alt skåret væk
+#   latency-on.sh -alsa         → Behringer to pure ALSA
+#   latency-on.sh -alsa -exclusive -noschedule  → everything stripped away
 #
-# SMT (hyperthreading) slås FRA til sidst. Governor-skiftet fejler på
-# offline-tråde, så scriptet slår SMT midlertidigt til først — derfor kan
-# scriptet også bare køres igen for at skifte quantum/rate.
+# SMT (hyperthreading) is turned OFF last. Changing the governor fails on
+# offline threads, so the script turns SMT on temporarily first — that is why
+# you can simply run it again to change quantum/rate.
 # =============================================================================
 
 set -e
 
 if [ "$EUID" -eq 0 ]; then
-    echo "✗ Kør scriptet som din egen bruger (ikke med sudo) — det bruger sudo selv,"
-    echo "  og PipeWire/WirePlumber skal rammes i din brugersession."
+    echo "✗ Run this script as your own user (not with sudo) — it calls sudo itself,"
+    echo "  and PipeWire/WirePlumber must be reached in your user session."
     exit 1
 fi
 
-# --- Argumenter ---
+# --- Arguments ---
 CARD_MODE="pw"
 NO_SCHED=0
 EXCLUSIVE=0
@@ -45,7 +45,7 @@ for arg in "$@"; do
         -noschedule|--noschedule) NO_SCHED=1 ;;
         -exclusive|--exclusive) EXCLUSIVE=1 ;;
         -h|--help) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        -*) echo "✗ Ukendt flag: $arg (findes: -alsa, -noschedule, -exclusive)"; exit 1 ;;
+        -*) echo "✗ Unknown flag: $arg (available: -alsa, -noschedule, -exclusive)"; exit 1 ;;
         *) POS+=("$arg") ;;
     esac
 done
@@ -54,7 +54,7 @@ QUANTUM=${POS[0]:-512}
 RATE=${POS[1]:-48000}
 MS=$(awk "BEGIN {printf \"%.2f\", $QUANTUM/$RATE*1000}")
 
-# --- SMT-hjælpere ---
+# --- SMT helpers ---
 SMT_CTRL=/sys/devices/system/cpu/smt/control
 smt_state() { cat "$SMT_CTRL" 2>/dev/null || echo "notsupported"; }
 smt_set() {
@@ -62,14 +62,14 @@ smt_set() {
     cur=$(smt_state)
     case "$cur" in
         on|off) ;;
-        *) echo "   ⚠ SMT kan ikke styres her (status: $cur)"; return 0 ;;
+        *) echo "   ⚠ SMT cannot be controlled here (status: $cur)"; return 0 ;;
     esac
     [ "$cur" = "$want" ] && return 0
     echo "$want" | sudo tee "$SMT_CTRL" > /dev/null
-    sleep 1   # giv kernen tid til at få CPU'erne online/offline
+    sleep 1   # give the kernel time to bring the CPUs online/offline
 }
 
-# --- WirePlumber-regel for Behringer ---
+# --- WirePlumber rule for the Behringer ---
 CONF_NAME="51-disable-umc204hd.conf"
 WP_USER_DIR="$HOME/.config/wireplumber/wireplumber.conf.d"
 WP_TARGET="$WP_USER_DIR/$CONF_NAME"
@@ -115,50 +115,50 @@ wp_set_mode() {
 
     for sysconf in /etc/wireplumber/wireplumber.conf.d/$CONF_NAME /usr/share/wireplumber/wireplumber.conf.d/$CONF_NAME; do
         if [ "$mode" = "pw" ] && [ -f "$sysconf" ]; then
-            echo "   ⚠ $sysconf findes også og holder stadig kortet ude af PipeWire"
+            echo "   ⚠ $sysconf also exists and still keeps the card out of PipeWire"
         fi
     done
 
     if [ "$changed" = 1 ]; then
-        echo "   … genstarter wireplumber"
+        echo "   … restarting wireplumber"
         systemctl --user restart wireplumber
         MODE_WANT=$mode
-        # Vent til PipeWire har nået den forventede tilstand (max 5 sek)
+        # Wait until PipeWire has reached the expected state (max 5 s)
         for _ in 1 2 3 4 5 6 7 8 9 10; do
             sleep 0.5
             if pw-cli ls Device 2>/dev/null | grep -qi "UMC204"; then present=1; else present=0; fi
             [ "$MODE_WANT" = "alsa" ] && [ "$present" = 0 ] && break
             [ "$MODE_WANT" = "pw" ] && [ "$present" = 1 ] && break
-            grep -qi "UMC204" /proc/asound/cards 2>/dev/null || break   # kortet ikke tilsluttet
+            grep -qi "UMC204" /proc/asound/cards 2>/dev/null || break   # card not connected
         done
     fi
 
     if ! grep -qi "UMC204" /proc/asound/cards 2>/dev/null; then
         if [ "$mode" = "alsa" ]; then
-            CARD_STATE="ikke tilsluttet (holdes ude af PipeWire når det sættes i)"
+            CARD_STATE="not connected (will be kept out of PipeWire when plugged in)"
         else
-            CARD_STATE="ikke tilsluttet (kommer med i PipeWire når det sættes i)"
+            CARD_STATE="not connected (will join PipeWire when plugged in)"
         fi
     elif pw-cli ls Device 2>/dev/null | grep -qi "UMC204"; then
-        CARD_STATE="i PipeWire"
+        CARD_STATE="in PipeWire"
     else
-        CARD_STATE="ude af PipeWire (ren ALSA)"
+        CARD_STATE="out of PipeWire (pure ALSA)"
     fi
-    if [ "$mode" = "alsa" ] && [ "$CARD_STATE" = "i PipeWire" ]; then
-        echo "   ⚠ Kortet er stadig synligt i PipeWire — tjek pw-cli ls Device"
+    if [ "$mode" = "alsa" ] && [ "$CARD_STATE" = "in PipeWire" ]; then
+        echo "   ⚠ The card is still visible in PipeWire — check pw-cli ls Device"
     fi
 }
 
-# --- Andre lydkort (alt undtagen Behringer'en) ---
-# Gemmer kortenes aktive profil, så latency-off.sh kan sætte dem tilbage.
+# --- Other sound cards (everything except the Behringer) ---
+# Saves each card's active profile so latency-off.sh can restore it.
 CARD_STATE_FILE="$HOME/.cache/latency/cards.state"
 is_umc() { echo "$1" | grep -qiE "BEHRINGER|UMC204"; }
-cards_active() {   # udskriver: kortnavn<TAB>aktiv profil
+cards_active() {   # prints: card name<TAB>active profile
     LC_ALL=C pactl list cards 2>/dev/null | awk '
         /^\tName: /           { name = substr($0, index($0, "Name: ") + 6) }
         /^\tActive Profile: / { print name "\t" substr($0, index($0, "Active Profile: ") + 16) }'
 }
-best_profile() {   # højeste-prioritet profil, helst en tilgængelig (ikke off/pro-audio)
+best_profile() {   # highest-priority profile, preferably an available one (not off/pro-audio)
     LC_ALL=C pactl list cards 2>/dev/null | awk -v c="$1" '
         /^\tName: /     { cur = substr($0, index($0, "Name: ") + 6); inp = 0; next }
         cur != c        { next }
@@ -169,9 +169,9 @@ best_profile() {   # højeste-prioritet profil, helst en tilgængelig (ikke off/
             n = substr(line, 1, index(line, ": ") - 1)
             if (n == "off" || n == "pro-audio") next
             match(line, /priority: [0-9]+/); p = substr(line, RSTART + 10, RLENGTH - 10) + 0
-            if (an == "" || p > ap) { ap = p; an = n }          # bedste uanset tilgængelighed
+            if (an == "" || p > ap) { ap = p; an = n }          # best regardless of availability
             if (line !~ /available: (yes|unknown)\)/) next
-            if (bn == "" || p > bp) { bp = p; bn = n }          # bedste tilgængelige
+            if (bn == "" || p > bp) { bp = p; bn = n }          # best available
         }
         END { print (bn != "" ? bn : an) }'
 }
@@ -183,11 +183,11 @@ cards_off() {
         [ -z "$card" ] && continue
         is_umc "$card" && continue
         [ "$prof" = "off" ] && continue
-        # Gem kun første gang, så en ekstra kørsel ikke gemmer "off"
+        # Save only the first time, so an extra run does not save "off"
         grep -q "^$card	" "$CARD_STATE_FILE" || printf '%s\t%s\n' "$card" "$prof" >> "$CARD_STATE_FILE"
         pactl set-card-profile "$card" off && n=$((n+1))
     done < <(cards_active)
-    OTHER_CARDS="slået fra ($n kort)"
+    OTHER_CARDS="turned off ($n cards)"
 }
 cards_on() {
     local n=0 card prof want
@@ -202,24 +202,24 @@ cards_on() {
         pactl set-card-profile "$card" "$want" && n=$((n+1))
     done < <(cards_active)
     rm -f "$CARD_STATE_FILE"
-    OTHER_CARDS="aktive ($n slået til igen)"
+    OTHER_CARDS="active ($n turned back on)"
 }
 
-# --- Sudo-adgangskode med det samme, ikke midt i scriptet ---
+# --- Ask for the sudo password now, not halfway through the script ---
 if ! sudo -v; then
-    echo "✗ Kræver sudo"; exit 1
+    echo "✗ Requires sudo"; exit 1
 fi
 
 echo "🎛️  Enabling low latency audio mode..."
 
-# --- SMT midlertidigt til, så ændringerne kan laves sikkert ---
+# --- SMT on temporarily, so the changes can be made safely ---
 SMT_BEFORE=$(smt_state)
 if [ "$SMT_BEFORE" = "off" ]; then
-    echo "→ SMT midlertidigt til mens der ændres..."
+    echo "→ Turning SMT on temporarily while making changes..."
     smt_set on
 fi
 
-# --- CPU Governor (efter SMT on, så alle tråde får den) ---
+# --- CPU Governor (after SMT on, so every thread gets it) ---
 echo "→ Setting CPU governor to performance..."
 echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor > /dev/null
 echo "   ✓ CPU governor: performance"
@@ -240,49 +240,49 @@ if command -v system76-power >/dev/null; then
     sudo system76-power profile performance > /dev/null
     echo "   ✓ Power profile: performance"
 else
-    echo "   ⚠ system76-power ikke fundet – springer over"
+    echo "   ⚠ system76-power not found – skipping"
 fi
 
 
-# --- system76-scheduler: kører normalt (DAW'erne er undtaget via exclude-daw.kdl);
-#     -noschedule stopper den. Uden flaget startes den igen, hvis den var stoppet.
+# --- system76-scheduler: normally running (the DAWs are excluded via exclude-daw.kdl);
+#     -noschedule stops it. Without the flag it is started again if it was stopped.
 SCHED_UNIT=com.system76.Scheduler
 if systemctl cat "$SCHED_UNIT" >/dev/null 2>&1; then
     if [ "$NO_SCHED" = 1 ]; then
-        echo "→ Stopper system76-scheduler (-noschedule)..."
+        echo "→ Stopping system76-scheduler (-noschedule)..."
         systemctl is-active --quiet "$SCHED_UNIT" && sudo systemctl stop "$SCHED_UNIT"
     else
-        echo "→ system76-scheduler kører (DAW'er undtaget)..."
+        echo "→ system76-scheduler running (DAWs excluded)..."
         systemctl is-active --quiet "$SCHED_UNIT" || sudo systemctl start "$SCHED_UNIT"
     fi
-    SCHED_STATE=$(systemctl is-active "$SCHED_UNIT" 2>/dev/null || true)   # is-active giver exit 3 når stoppet
+    SCHED_STATE=$(systemctl is-active "$SCHED_UNIT" 2>/dev/null || true)   # is-active exits with 3 when stopped
     echo "   ✓ system76-scheduler: $SCHED_STATE"
 else
-    SCHED_STATE="ikke installeret"
+    SCHED_STATE="not installed"
 fi
 
-# --- Behringer: ALSA eller PipeWire ---
-echo "→ Behringer UMC204HD: $([ "$CARD_MODE" = "alsa" ] && echo "ren ALSA" || echo "i PipeWire")..."
+# --- Behringer: ALSA or PipeWire ---
+echo "→ Behringer UMC204HD: $([ "$CARD_MODE" = "alsa" ] && echo "pure ALSA" || echo "in PipeWire")..."
 wp_set_mode "$CARD_MODE"
-echo "   ✓ Kort: $CARD_STATE"
+echo "   ✓ Card: $CARD_STATE"
 
-# --- Andre lydkort ---
+# --- Other sound cards ---
 if [ "$EXCLUSIVE" = 1 ]; then
-    echo "→ Slår andre lydkort fra (-exclusive)..."
+    echo "→ Turning off other sound cards (-exclusive)..."
     cards_off
 else
-    echo "→ Andre lydkort tændt..."
+    echo "→ Other sound cards on..."
     cards_on
 fi
-echo "   ✓ Andre lydkort: $OTHER_CARDS"
+echo "   ✓ Other sound cards: $OTHER_CARDS"
 
-# --- CPU ude af dybe C-states (/dev/cpu_dma_latency = 0) ---
-# Kravet gælder kun mens filen holdes åben, så en lille bruger-service holder
-# den åben (gruppen audio må skrive). latency-off.sh stopper den.
+# --- CPU out of deep C-states (/dev/cpu_dma_latency = 0) ---
+# The request only applies while the file is held open, so a small user service holds
+# it open (the audio group may write). latency-off.sh stops it.
 DMA_UNIT=latency-cpu-dma
-echo "→ Holder CPU'en ude af dybe C-states (cpu_dma_latency=0)..."
+echo "→ Keeping the CPU out of deep C-states (cpu_dma_latency=0)..."
 if [ ! -w /dev/cpu_dma_latency ]; then
-    DMA_STATE="ingen skriveadgang (kræver gruppen audio)"
+    DMA_STATE="no write access (requires the audio group)"
     echo "   ⚠ /dev/cpu_dma_latency: $DMA_STATE"
 else
     if ! systemctl --user is-active --quiet "$DMA_UNIT"; then
@@ -292,11 +292,11 @@ else
         sleep 0.3
     fi
     if systemctl --user is-active --quiet "$DMA_UNIT"; then
-        DMA_STATE="holdt på 0"
+        DMA_STATE="held at 0"
         echo "   ✓ cpu_dma_latency: $DMA_STATE"
     else
-        DMA_STATE="kunne ikke startes"
-        echo "   ⚠ cpu_dma_latency: $DMA_STATE (se: journalctl --user -u $DMA_UNIT)"
+        DMA_STATE="could not be started"
+        echo "   ⚠ cpu_dma_latency: $DMA_STATE (see: journalctl --user -u $DMA_UNIT)"
     fi
 fi
 
@@ -310,8 +310,8 @@ echo "→ Setting PipeWire quantum to $QUANTUM..."
 pw-metadata -n settings 0 clock.force-quantum "$QUANTUM" > /dev/null
 echo "   ✓ Quantum: $QUANTUM samples = ${MS}ms"
 
-# --- SMT fra til sidst ---
-echo "→ Slår SMT fra..."
+# --- SMT off last ---
+echo "→ Turning SMT off..."
 smt_set off
 SMT_NOW=$(smt_state)
 echo "   ✓ SMT: $SMT_NOW"
@@ -326,11 +326,11 @@ echo "   SMT:         $SMT_NOW"
 echo "   Scheduler:   system76-scheduler $SCHED_STATE"
 echo "   C-states:    cpu_dma_latency $DMA_STATE"
 echo "   Behringer:   $CARD_STATE"
-echo "   Andre kort:  $OTHER_CARDS"
+echo "   Other cards: $OTHER_CARDS"
 echo "   Sample rate: ${RATE}Hz"
 echo "   Quantum:     $QUANTUM samples (${MS}ms)"
 echo ""
-echo "Aktuel force-rate:    $(pw-metadata -n settings 0 2>/dev/null | grep "clock.force-rate" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")"
-echo "Aktuel force-quantum: $(pw-metadata -n settings 0 2>/dev/null | grep "clock.force-quantum" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")"
+echo "Current force-rate:    $(pw-metadata -n settings 0 2>/dev/null | grep "clock.force-rate" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")"
+echo "Current force-quantum: $(pw-metadata -n settings 0 2>/dev/null | grep "clock.force-quantum" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")"
 echo ""
 echo "   Run latency-off.sh when done to restore normal settings."

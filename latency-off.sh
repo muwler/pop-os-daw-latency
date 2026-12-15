@@ -1,17 +1,17 @@
 #!/bin/bash
 # =============================================================================
-# latency-off.sh — Gendan normale indstillinger efter DAW/lydarbejde
+# latency-off.sh — Restore normal settings after DAW/audio work
 # Usage: latency-off.sh
 #
-#   Alt tilbage til normal: Behringer UMC204HD i PipeWire, alle lydkort
-#   tændt (med den profil de havde), system76-scheduler kørende,
-#   SMT til (først), powersave, balanced, PipeWire auto, CPU'en må igen
-#   bruge dybe C-states (cpu_dma_latency-holderen stoppes).
+#   Everything back to normal: Behringer UMC204HD in PipeWire, all sound cards
+#   on (with the profile they had), system76-scheduler running,
+#   SMT on (first), powersave, balanced, PipeWire auto, and the CPU may use
+#   deep C-states again (the cpu_dma_latency holder is stopped).
 # =============================================================================
 
 if [ "$EUID" -eq 0 ]; then
-    echo "✗ Kør scriptet som din egen bruger (ikke med sudo) — det bruger sudo selv,"
-    echo "  og PipeWire/WirePlumber skal rammes i din brugersession."
+    echo "✗ Run this script as your own user (not with sudo) — it calls sudo itself,"
+    echo "  and PipeWire/WirePlumber must be reached in your user session."
     exit 1
 fi
 
@@ -19,20 +19,20 @@ CARD_MODE="pw"
 for arg in "$@"; do
     case "$arg" in
         -h|--help) sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "✗ Ukendt argument: $arg (latency-off.sh tager ingen argumenter)"; exit 1 ;;
+        *) echo "✗ Unknown argument: $arg (latency-off.sh takes no arguments)"; exit 1 ;;
     esac
 done
 
-# --- Andre lydkort (alt undtagen Behringer'en) ---
-# Gemmer kortenes aktive profil, så latency-off.sh kan sætte dem tilbage.
+# --- Other sound cards (everything except the Behringer) ---
+# Saves each card's active profile so latency-off.sh can restore it.
 CARD_STATE_FILE="$HOME/.cache/latency/cards.state"
 is_umc() { echo "$1" | grep -qiE "BEHRINGER|UMC204"; }
-cards_active() {   # udskriver: kortnavn<TAB>aktiv profil
+cards_active() {   # prints: card name<TAB>active profile
     LC_ALL=C pactl list cards 2>/dev/null | awk '
         /^\tName: /           { name = substr($0, index($0, "Name: ") + 6) }
         /^\tActive Profile: / { print name "\t" substr($0, index($0, "Active Profile: ") + 16) }'
 }
-best_profile() {   # højeste-prioritet profil, helst en tilgængelig (ikke off/pro-audio)
+best_profile() {   # highest-priority profile, preferably an available one (not off/pro-audio)
     LC_ALL=C pactl list cards 2>/dev/null | awk -v c="$1" '
         /^\tName: /     { cur = substr($0, index($0, "Name: ") + 6); inp = 0; next }
         cur != c        { next }
@@ -43,9 +43,9 @@ best_profile() {   # højeste-prioritet profil, helst en tilgængelig (ikke off/
             n = substr(line, 1, index(line, ": ") - 1)
             if (n == "off" || n == "pro-audio") next
             match(line, /priority: [0-9]+/); p = substr(line, RSTART + 10, RLENGTH - 10) + 0
-            if (an == "" || p > ap) { ap = p; an = n }          # bedste uanset tilgængelighed
+            if (an == "" || p > ap) { ap = p; an = n }          # best regardless of availability
             if (line !~ /available: (yes|unknown)\)/) next
-            if (bn == "" || p > bp) { bp = p; bn = n }          # bedste tilgængelige
+            if (bn == "" || p > bp) { bp = p; bn = n }          # best available
         }
         END { print (bn != "" ? bn : an) }'
 }
@@ -57,11 +57,11 @@ cards_off() {
         [ -z "$card" ] && continue
         is_umc "$card" && continue
         [ "$prof" = "off" ] && continue
-        # Gem kun første gang, så en ekstra kørsel ikke gemmer "off"
+        # Save only the first time, so an extra run does not save "off"
         grep -q "^$card	" "$CARD_STATE_FILE" || printf '%s\t%s\n' "$card" "$prof" >> "$CARD_STATE_FILE"
         pactl set-card-profile "$card" off && n=$((n+1))
     done < <(cards_active)
-    OTHER_CARDS="slået fra ($n kort)"
+    OTHER_CARDS="turned off ($n cards)"
 }
 cards_on() {
     local n=0 card prof want
@@ -76,32 +76,32 @@ cards_on() {
         pactl set-card-profile "$card" "$want" && n=$((n+1))
     done < <(cards_active)
     rm -f "$CARD_STATE_FILE"
-    OTHER_CARDS="aktive ($n slået til igen)"
+    OTHER_CARDS="active ($n turned back on)"
 }
 
-# --- Sudo-adgangskode med det samme, ikke midt i scriptet ---
+# --- Ask for the sudo password now, not halfway through the script ---
 if ! sudo -v; then
-    echo "✗ Kræver sudo"; exit 1
+    echo "✗ Requires sudo"; exit 1
 fi
 
 echo "🔋 Restoring normal power/audio settings..."
 
-# --- SMT til igen (først, så governor rammer alle tråde bagefter) ---
+# --- SMT back on (first, so the governor reaches every thread afterwards) ---
 SMT_CTRL=/sys/devices/system/cpu/smt/control
 SMT_STATE=$(cat "$SMT_CTRL" 2>/dev/null || echo "notsupported")
-echo "→ Slår SMT til..."
+echo "→ Turning SMT on..."
 if [ "$SMT_STATE" = "off" ]; then
     echo on | sudo tee "$SMT_CTRL" > /dev/null
     sleep 1
     SMT_STATE=$(cat "$SMT_CTRL" 2>/dev/null)
-    echo "   ✓ SMT: $SMT_STATE ($(nproc) CPU'er online)"
+    echo "   ✓ SMT: $SMT_STATE ($(nproc) CPUs online)"
 elif [ "$SMT_STATE" = "on" ]; then
-    echo "   ✓ SMT: on (var allerede til)"
+    echo "   ✓ SMT: on (was already on)"
 else
-    echo "   ⚠ SMT kan ikke styres her (status: $SMT_STATE)"
+    echo "   ⚠ SMT cannot be controlled here (status: $SMT_STATE)"
 fi
 
-# --- Gem nuværende lysstyrke før ændring af strømprofil ---
+# --- Save current brightness before changing the power profile ---
 BRIGHTNESS_FILE=$(ls /sys/class/backlight/*/brightness 2>/dev/null | head -1)
 if [ -n "$BRIGHTNESS_FILE" ]; then
     CURRENT_BRIGHTNESS=$(cat "$BRIGHTNESS_FILE")
@@ -129,12 +129,12 @@ if sudo test -f "$PREEMPT_FILE"; then
         echo "   ✓ Kernel preemption: voluntary"
         TARGET_PREEMPT="voluntary"
     else
-        echo "   ⚠ Ukendt format. Lader preemption være."
-        TARGET_PREEMPT="Uændret"
+        echo "   ⚠ Unknown format. Leaving preemption as it is."
+        TARGET_PREEMPT="unchanged"
     fi
 else
-    echo "   ⚠ Kunne ikke indstille preemption (debugfs ikke tilgængelig)"
-    TARGET_PREEMPT="Ikke understøttet"
+    echo "   ⚠ Could not set preemption (debugfs not accessible)"
+    TARGET_PREEMPT="not supported"
 fi
 sudo rm -f /tmp/latency_preempt_state
 
@@ -144,18 +144,18 @@ if command -v system76-power >/dev/null; then
     sudo system76-power profile balanced > /dev/null 2>&1
     echo "   ✓ Power profile: balanced"
 else
-    echo "   ⚠ system76-power kommando ikke fundet"
+    echo "   ⚠ system76-power command not found"
 fi
 
 
-# --- Gendan lysstyrke ---
+# --- Restore brightness ---
 if [ -n "$BRIGHTNESS_FILE" ] && [ -n "$CURRENT_BRIGHTNESS" ]; then
     echo "→ Restoring brightness to $CURRENT_BRIGHTNESS..."
     echo "$CURRENT_BRIGHTNESS" | sudo tee "$BRIGHTNESS_FILE" > /dev/null
     echo "   ✓ Brightness restored"
 fi
 
-# --- system76-scheduler kører igen (hvis -noschedule stoppede den) ---
+# --- system76-scheduler running again (if -noschedule stopped it) ---
 SCHED_UNIT=com.system76.Scheduler
 if systemctl cat "$SCHED_UNIT" >/dev/null 2>&1; then
     echo "→ system76-scheduler..."
@@ -163,38 +163,38 @@ if systemctl cat "$SCHED_UNIT" >/dev/null 2>&1; then
     SCHED_STATE=$(systemctl is-active "$SCHED_UNIT" 2>/dev/null || true)
     echo "   ✓ system76-scheduler: $SCHED_STATE"
 else
-    SCHED_STATE="ikke installeret"
+    SCHED_STATE="not installed"
 fi
 
-# --- CPU må igen bruge dybe C-states ---
-echo "→ Frigiver cpu_dma_latency..."
+# --- CPU may use deep C-states again ---
+echo "→ Releasing cpu_dma_latency..."
 systemctl --user stop latency-cpu-dma 2>/dev/null || true
-echo "   ✓ C-states: normale"
+echo "   ✓ C-states: normal"
 
 # --- Restoring PipeWire to auto settings ---
 echo "→ Restoring PipeWire to auto settings..."
-# Kører som normal bruger uden sudo, så den kan ramme din PipeWire-session
+# Runs as your normal user without sudo, so it can reach your PipeWire session
 pw-metadata -n settings 0 clock.force-rate 0 >/dev/null 2>&1
 pw-metadata -n settings 0 clock.force-quantum 0 >/dev/null 2>&1
 echo "   ✓ Sample rate: auto"
 echo "   ✓ Quantum: auto"
 
-# --- Behringer: tilbage i PipeWire, eller ud af PipeWire med -alsa ---
+# --- Behringer: back into PipeWire, or out of PipeWire with -alsa ---
 CONF_NAME="51-disable-umc204hd.conf"
 WP_USER_DIR="$HOME/.config/wireplumber/wireplumber.conf.d"
 WP_TARGET="$WP_USER_DIR/$CONF_NAME"
 WP_CHANGED=0
 if [ "$CARD_MODE" = "pw" ]; then
-    echo "→ Behringer UMC204HD tilbage i PipeWire..."
+    echo "→ Behringer UMC204HD back into PipeWire..."
     if [ -f "$WP_TARGET" ]; then
         rm -f "$WP_TARGET"
         WP_CHANGED=1
     fi
     for sysconf in /etc/wireplumber/wireplumber.conf.d/$CONF_NAME /usr/share/wireplumber/wireplumber.conf.d/$CONF_NAME; do
-        [ -f "$sysconf" ] && echo "   ⚠ $sysconf findes også og holder stadig kortet ude af PipeWire"
+        [ -f "$sysconf" ] && echo "   ⚠ $sysconf also exists and still keeps the card out of PipeWire"
     done
 else
-    echo "→ Behringer UMC204HD ud af PipeWire (ren ALSA)..."
+    echo "→ Behringer UMC204HD out of PipeWire (pure ALSA)..."
     if [ ! -f "$WP_TARGET" ]; then
         mkdir -p "$WP_USER_DIR"
         cat > "$WP_TARGET" <<'EOF2'
@@ -215,46 +215,46 @@ EOF2
     fi
 fi
 if [ "$WP_CHANGED" = 1 ]; then
-    echo "   … genstarter wireplumber"
+    echo "   … restarting wireplumber"
     systemctl --user restart wireplumber
     MODE_WANT=$CARD_MODE
-    # Vent til PipeWire har nået den forventede tilstand (max 5 sek)
+    # Wait until PipeWire has reached the expected state (max 5 s)
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sleep 0.5
         if pw-cli ls Device 2>/dev/null | grep -qi "UMC204"; then present=1; else present=0; fi
         [ "$MODE_WANT" = "alsa" ] && [ "$present" = 0 ] && break
         [ "$MODE_WANT" = "pw" ] && [ "$present" = 1 ] && break
-        grep -qi "UMC204" /proc/asound/cards 2>/dev/null || break   # kortet ikke tilsluttet
+        grep -qi "UMC204" /proc/asound/cards 2>/dev/null || break   # card not connected
     done
 fi
 if ! grep -qi "UMC204" /proc/asound/cards 2>/dev/null; then
     if [ "$CARD_MODE" = "alsa" ]; then
-        CARD_STATE="ikke tilsluttet (holdes ude af PipeWire når det sættes i)"
+        CARD_STATE="not connected (will be kept out of PipeWire when plugged in)"
     else
-        CARD_STATE="ikke tilsluttet (kommer med i PipeWire når det sættes i)"
+        CARD_STATE="not connected (will join PipeWire when plugged in)"
     fi
 elif pw-cli ls Device 2>/dev/null | grep -qi "UMC204"; then
-    CARD_STATE="i PipeWire"
+    CARD_STATE="in PipeWire"
 else
-    CARD_STATE="ude af PipeWire (ren ALSA)"
+    CARD_STATE="out of PipeWire (pure ALSA)"
 fi
-echo "   ✓ Kort: $CARD_STATE"
+echo "   ✓ Card: $CARD_STATE"
 
-# --- Andre lydkort tilbage ---
-echo "→ Tænder andre lydkort igen..."
+# --- Other sound cards back on ---
+echo "→ Turning other sound cards back on..."
 cards_on
-echo "   ✓ Andre lydkort: $OTHER_CARDS"
+echo "   ✓ Other sound cards: $OTHER_CARDS"
 
 echo ""
 echo "✅ Normal mode restored:"
 echo "   CPU:         powersave governor"
 echo "   SMT:         $SMT_STATE"
 echo "   Behringer:   $CARD_STATE"
-echo "   Andre kort:  $OTHER_CARDS"
+echo "   Other cards: $OTHER_CARDS"
 echo "   Preemption:  $TARGET_PREEMPT"
 echo "   Power:       balanced"
 echo "   Scheduler:   system76-scheduler $SCHED_STATE"
-echo "   C-states:    normale"
+echo "   C-states:    normal"
 echo "   Brightness:  preserved"
 echo "   Sample rate: auto"
 echo "   Quantum:     auto"

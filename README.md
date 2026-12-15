@@ -5,8 +5,7 @@ low latency on Pop!_OS with PipeWire.
 
 Built and measured on one machine: an AMD Renoir laptop with a Behringer UMC204HD,
 PipeWire 1.6 and WirePlumber 0.5. Treat it as a worked example rather than a universal
-tool. See [Adapting it](#adapting-it-to-your-hardware). Script messages and comments are
-partly in Danish.
+tool. See [Adapting it](#adapting-it-to-your-hardware).
 
 ## The short version
 

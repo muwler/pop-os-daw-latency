@@ -1,13 +1,13 @@
 // /etc/system76-scheduler/process-scheduler/exclude-daw.kdl
-// Holder system76-scheduler væk fra DAW'erne, så deres lydtråde beholder
-// realtime-prioriteten fra PipeWire/JACK. Uden den nulstiller scheduleren
-// trådene til TS, når den justerer nice på PipeWire-klienter.
-// NB: syntaksen skal være `include name="..."` — bare navne eller
-// `include descends=` virkede ikke.
+// Keeps system76-scheduler away from the DAWs, so their audio threads keep
+// the realtime priority from PipeWire/JACK. Without it the scheduler resets
+// the threads to TS when it adjusts the nice value of PipeWire clients.
+// NB: the syntax must be `include name="..."` — bare names or
+// `include descends=` did not work.
 exceptions {
     include name="BitwigAudioEngine"
-    // Processernes fulde navne (Bitwig, set 15. dec 2026). Skift endelsen,
-    // hvis Bitwig skifter navn: ls /opt/bitwig-studio/bin
+    // Full process names (Bitwig, seen 15 Dec 2026). Change the suffix
+    // if Bitwig renames them: ls /opt/bitwig-studio/bin
     include name="BitwigAudioEngine-X64-AVX2"
     include name="BitwigPluginHost-X64-AVX2"
     include name="BitwigPluginHost-X86-AVX2"

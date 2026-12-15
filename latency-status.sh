@@ -15,7 +15,7 @@ echo -e "${BOLD}║        Audio Latency Status              ║${RESET}"
 echo -e "${BOLD}╚══════════════════════════════════════════╝${RESET}"
 echo ""
 
-# Sudo bruges til at læse preemption — spørg med det samme
+# Sudo is used to read preemption — ask right away
 sudo -v 2>/dev/null
 
 # --- CPU Governor ---
@@ -31,9 +31,9 @@ fi
 echo -e "${CYAN}── SMT (hyperthreading) ──────────────────────${RESET}"
 SMT=$(cat /sys/devices/system/cpu/smt/control 2>/dev/null || echo "notsupported")
 if [ "$SMT" = "off" ]; then
-    echo -e "   ${GREEN}✓ off${RESET} ($(nproc) CPU'er online — low latency)"
+    echo -e "   ${GREEN}✓ off${RESET} ($(nproc) CPUs online — low latency)"
 elif [ "$SMT" = "on" ]; then
-    echo -e "   ${YELLOW}⚠ on${RESET} ($(nproc) CPU'er online — normal mode)"
+    echo -e "   ${YELLOW}⚠ on${RESET} ($(nproc) CPUs online — normal mode)"
 else
     echo -e "   — $SMT"
 fi
@@ -49,7 +49,7 @@ if sudo test -r /sys/kernel/debug/sched/preempt 2>/dev/null; then
     elif echo "$PREEMPT" | grep -q "(voluntary)"; then
         echo -e "   ${YELLOW}⚠ voluntary${RESET} (normal mode)"
     else
-        # Fallback hvis parentes-match fejler
+        # Fallback if the parenthesis match fails
         echo -e "   ${YELLOW}⚠ Active mode unclear: $PREEMPT${RESET}"
     fi
 else
@@ -66,7 +66,7 @@ if command -v system76-power >/dev/null; then
         echo -e "   ${YELLOW}⚠ ${PROFILE:-unknown}${RESET}"
     fi
 else
-    echo -e "   — system76-power ikke installeret"
+    echo -e "   — system76-power not installed"
 fi
 
 # --- system76-scheduler ---
@@ -75,14 +75,14 @@ SCHED_STATE=$(systemctl is-active com.system76.Scheduler 2>/dev/null)
 DAW_EXCL=/etc/system76-scheduler/process-scheduler/exclude-daw.kdl
 SCHED_OK=1
 if ! systemctl cat com.system76.Scheduler >/dev/null 2>&1; then
-    echo "   — ikke installeret"
+    echo "   — not installed"
 elif [ "$SCHED_STATE" != "active" ]; then
-    echo -e "   ${GREEN}✓ stoppet${RESET}"
+    echo -e "   ${GREEN}✓ stopped${RESET}"
 elif [ -f "$DAW_EXCL" ]; then
-    echo -e "   ${GREEN}✓ kører, DAW'er undtaget${RESET} (exclude-daw.kdl)"
+    echo -e "   ${GREEN}✓ running, DAWs excluded${RESET} (exclude-daw.kdl)"
 else
     SCHED_OK=0
-    echo -e "   ${RED}✗ kører UDEN exclude-daw.kdl${RESET} — REAPER/Bitwig mister realtime"
+    echo -e "   ${RED}✗ running WITHOUT exclude-daw.kdl${RESET} — REAPER/Bitwig will lose realtime"
     echo "     sudo install -D -m 644 exclude-daw.kdl $DAW_EXCL && sudo systemctl restart com.system76.Scheduler"
 fi
 
@@ -90,10 +90,10 @@ fi
 echo -e "${CYAN}── CPU C-states ──────────────────────────────${RESET}"
 if systemctl --user is-active --quiet latency-cpu-dma; then
     DMA_OK=1
-    echo -e "   ${GREEN}✓ cpu_dma_latency holdt på 0${RESET} (ingen dybe C-states)"
+    echo -e "   ${GREEN}✓ cpu_dma_latency held at 0${RESET} (no deep C-states)"
 else
     DMA_OK=0
-    echo -e "   ${YELLOW}⚠ normale C-states${RESET} (normal mode — run latency-on.sh)"
+    echo -e "   ${YELLOW}⚠ normal C-states${RESET} (normal mode — run latency-on.sh)"
 fi
 
 # --- PipeWire ---
@@ -105,7 +105,7 @@ else
     echo -e "   ${RED}✗ PipeWire not running!${RESET}"
 fi
 
-# Mere robust udtrækning af værdier
+# More robust extraction of values
 FORCE=$(pw-metadata -n settings 0 2>/dev/null | grep "clock.force-quantum" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")
 FORCE_RATE=$(pw-metadata -n settings 0 2>/dev/null | grep "clock.force-rate" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")
 RATE=$(pw-metadata -n settings 0 2>/dev/null | grep "clock.rate'" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")
@@ -129,20 +129,20 @@ fi
 echo -e "${CYAN}── Behringer UMC204HD ────────────────────────${RESET}"
 WP_RULE="$HOME/.config/wireplumber/wireplumber.conf.d/51-disable-umc204hd.conf"
 if ! grep -qi "UMC204" /proc/asound/cards 2>/dev/null; then
-    echo -e "   ${RED}✗ Ikke tilsluttet (ikke i /proc/asound/cards)${RESET}"
+    echo -e "   ${RED}✗ Not connected (not in /proc/asound/cards)${RESET}"
 elif pw-cli ls Device 2>/dev/null | grep -qi "UMC204"; then
-    echo -e "   ${BOLD}PipeWire${RESET} (kortet er med i PipeWire — latency-on.sh)"
+    echo -e "   ${BOLD}PipeWire${RESET} (the card is in PipeWire — latency-on.sh)"
 else
-    echo -e "   ${BOLD}Ren ALSA${RESET} (holdt ude af PipeWire — latency-on.sh -alsa)"
+    echo -e "   ${BOLD}Pure ALSA${RESET} (kept out of PipeWire — latency-on.sh -alsa)"
 fi
 if [ -f "$WP_RULE" ]; then
-    echo "   ALSA-regel (51-disable): installeret — kortet holdes ude af PipeWire"
+    echo "   ALSA rule (51-disable): installed — the card is kept out of PipeWire"
 else
-    echo "   ALSA-regel (51-disable): ikke installeret — kortet må bruges af PipeWire"
+    echo "   ALSA rule (51-disable): not installed — PipeWire may use the card"
 fi
 
-# --- Andre lydkort ---
-echo -e "${CYAN}── Andre lydkort ─────────────────────────────${RESET}"
+# --- Other sound cards ---
+echo -e "${CYAN}── Other sound cards ─────────────────────────${RESET}"
 LC_ALL=C pactl list cards 2>/dev/null | awk '
     /^\tName: /           { name = substr($0, index($0, "Name: ") + 6) }
     /^\tActive Profile: / { if (name !~ /BEHRINGER|UMC204/) print name "\t" substr($0, index($0, "Active Profile: ") + 16) }' |
@@ -153,41 +153,41 @@ while IFS=$'\t' read -r card prof; do
         echo -e "   ${YELLOW}on${RESET}   $card ($prof)"
     fi
 done
-[ -f "$HOME/.cache/latency/cards.state" ] && echo "   (gemte profiler — latency-off.sh tænder dem igen)"
+[ -f "$HOME/.cache/latency/cards.state" ] && echo "   (saved profiles — latency-off.sh turns them back on)"
 
 # --- REAPER ---
 echo -e "${CYAN}── REAPER ────────────────────────────────────${RESET}"
 REAPER_RT="none"
 REAPER_PID=$(pgrep -x reaper | head -1)
 if [ -z "$REAPER_PID" ]; then
-    echo "   — kører ikke"
+    echo "   — not running"
 else
-    # JACK/PipeWire: lyden behandles i data-loop.0. Ren ALSA: REAPERs egen reaper/audio.
+    # JACK/PipeWire: audio is processed in data-loop.0. Pure ALSA: REAPER's own reaper/audio.
     RT_LINE=$(ps -L -p "$REAPER_PID" -o rtprio=,cls=,comm= 2>/dev/null | awk '$3=="data-loop.0"{print $1" "$2" JACK"; exit}')
     [ -z "$RT_LINE" ] && RT_LINE=$(ps -L -p "$REAPER_PID" -o rtprio=,cls=,comm= 2>/dev/null | awk '$3=="reaper/audio"{print $1" "$2" ALSA"; exit}')
     RT_PRIO=$(echo "$RT_LINE" | awk '{print $1}'); RT_CLS=$(echo "$RT_LINE" | awk '{print $2}'); RT_VIA=$(echo "$RT_LINE" | awk '{print $3}')
     if [ -z "$RT_LINE" ]; then
-        echo "   — ingen lydtråd fundet (lydenheden er måske lukket — tryk play i REAPER)"
+        echo "   — no audio thread found (the audio device may be closed — press play in REAPER)"
         REAPER_RT="n/a"
     elif [ "$RT_CLS" = "FF" ] || [ "$RT_CLS" = "RR" ]; then
-        echo -e "   ${GREEN}✓ lydtråd realtime${RESET} (prio $RT_PRIO, $RT_CLS, via $RT_VIA)"
+        echo -e "   ${GREEN}✓ audio thread realtime${RESET} (prio $RT_PRIO, $RT_CLS, via $RT_VIA)"
         REAPER_RT="ok"
     else
-        echo -e "   ${RED}✗ lydtråd IKKE realtime${RESET} ($RT_CLS, via $RT_VIA) — tjek exclude-daw.kdl og genstart REAPER"
+        echo -e "   ${RED}✗ audio thread NOT realtime${RESET} ($RT_CLS, via $RT_VIA) — check exclude-daw.kdl and restart REAPER"
         REAPER_RT="bad"
     fi
 fi
 
 # --- Recent Xruns ---
-# Kun linjer fra Behringer'en tæller. Resyncs fra laptoppens interne lydchip
-# (hw:Generic*, hw:acp*) vises separat — de påvirker ikke UMC'en.
+# Only lines from the Behringer count. Resyncs from the laptop's internal audio chip
+# (hw:Generic*, hw:acp*) are shown separately — they do not affect the UMC.
 echo -e "${CYAN}── Recent Xruns (last 10 min) ────────────────${RESET}"
 XRUN_LOG=$(journalctl --user -u pipewire --since "10 minutes ago" 2>/dev/null | grep -iE "xrun|underrun|follower delay")
 UMC_LOG=$(echo "$XRUN_LOG" | grep -iE "U192k|UMC204|BEHRINGER")
 XRUNS=$(echo -n "$UMC_LOG" | grep -c .)
 OTHER=$(( $(echo -n "$XRUN_LOG" | grep -c .) - XRUNS ))
 if [ "$XRUNS" = "0" ]; then
-    echo -e "   ${GREEN}✓ No xruns on UMC204HD${RESET} (i PipeWire-loggen)"
+    echo -e "   ${GREEN}✓ No xruns on UMC204HD${RESET} (in the PipeWire log)"
 else
     echo -e "   ${RED}✗ $XRUNS xrun(s) on UMC204HD in last 10 minutes${RESET}"
     echo "$UMC_LOG" | tail -3 | while read -r line; do
@@ -195,9 +195,9 @@ else
     done
 fi
 if [ "$OTHER" -gt 0 ]; then
-    echo -e "   ${YELLOW}ⓘ $OTHER resync(s) fra andre enheder (fx intern lydchip) — ufarligt for UMC'en${RESET}"
+    echo -e "   ${YELLOW}ⓘ $OTHER resync(s) from other devices (e.g. internal audio chip) — harmless for the UMC${RESET}"
 fi
-echo "   Tip: JACK-klienters xruns (REAPER) ses kun i pw-top (ERR) og REAPERs egen tæller."
+echo "   Tip: xruns in JACK clients (REAPER) only show in pw-top (ERR) and REAPER's own counter."
 
 # --- Audio Devices ---
 echo -e "${CYAN}── Audio Devices ─────────────────────────────${RESET}"
@@ -213,11 +213,11 @@ if [ "$GOV" = "performance" ] && [ -n "$FORCE" ] && [ "$FORCE" != "0" ]; then
     if [ "$SMT" = "on" ]; then
         echo -e "   ${YELLOW}${BOLD}⚠ Low latency mode active but SMT is on — run: latency-on.sh${RESET}"
     elif [ "$REAPER_RT" = "bad" ]; then
-        echo -e "   ${RED}${BOLD}✗ REAPERs lydtråd er ikke realtime — tjek exclude-daw.kdl og genstart REAPER${RESET}"
+        echo -e "   ${RED}${BOLD}✗ REAPER's audio thread is not realtime — check exclude-daw.kdl and restart REAPER${RESET}"
     elif [ "$DMA_OK" = 0 ]; then
-        echo -e "   ${YELLOW}${BOLD}⚠ Low latency mode active but cpu_dma_latency holdes ikke — run: latency-on.sh${RESET}"
+        echo -e "   ${YELLOW}${BOLD}⚠ Low latency mode active but cpu_dma_latency is not held — run: latency-on.sh${RESET}"
     elif [ "$SCHED_OK" = 0 ]; then
-        echo -e "   ${YELLOW}${BOLD}⚠ Low latency mode active but system76-scheduler kører uden DAW-undtagelse${RESET}"
+        echo -e "   ${YELLOW}${BOLD}⚠ Low latency mode active but system76-scheduler is running without the DAW exclusion${RESET}"
     elif [ "$XRUNS" = "0" ]; then
         echo -e "   ${GREEN}${BOLD}✓ System is in low latency mode${RESET}"
     else
