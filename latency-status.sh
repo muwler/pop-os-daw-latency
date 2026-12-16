@@ -199,6 +199,15 @@ if [ "$OTHER" -gt 0 ]; then
 fi
 echo "   Tip: xruns in JACK clients (REAPER) only show in pw-top (ERR) and REAPER's own counter."
 
+# --- Programs worth closing (measures for 2 seconds) ---
+echo -e "${CYAN}── Other Programs ────────────────────────────${RESET}"
+PROGRAMS="$(dirname "$(readlink -f "$0")")/latency-programs.sh"
+if [ -x "$PROGRAMS" ]; then
+    "$PROGRAMS"
+else
+    echo "   — latency-programs.sh not installed"
+fi
+
 # --- Audio Devices ---
 echo -e "${CYAN}── Audio Devices ─────────────────────────────${RESET}"
 wpctl status 2>/dev/null | grep -E "Audio|sink|source|input|output" | head -20 | while read -r line; do

@@ -83,6 +83,7 @@ latency-on.sh              # PipeWire, quantum 128 at 48000 Hz (the default)
 latency-on.sh 256 44100    # another quantum and, optionally, sample rate
 latency-on.sh -alsa        # interface taken out of PipeWire, for direct ALSA in the DAW
 latency-status.sh          # show the current state
+latency-programs.sh        # list programs worth closing
 latency-off.sh             # back to normal
 ```
 
@@ -105,7 +106,8 @@ Flags apply to one run only. Running `latency-on.sh` again without a flag undoes
 | PipeWire rate and quantum | forced | automatic |
 | Deep C-states | blocked | allowed |
 
-At the end, `latency-on.sh` measures for two seconds and lists programs worth closing:
+`latency-on.sh` and `latency-status.sh` both call `latency-programs.sh`. It measures for two
+seconds and lists programs worth closing:
 those with an active audio stream, at least 5% of a core, 1 MB/s of disk activity or 1 GB of
 memory. It never closes anything. DAWs, the desktop and the audio system are left out. Helper
 processes are listed under the program behind them: a browser that has started
@@ -121,7 +123,7 @@ Low-latency mode uses more power and makes more heat, so run `latency-off.sh` wh
 ### Install
 
 ```bash
-sudo install -m 755 -o root -g root latency-on.sh latency-off.sh latency-status.sh /usr/local/bin/
+sudo install -m 755 -o root -g root latency-*.sh /usr/local/bin/
 ```
 
 Do not install `51-disable-umc204hd.conf` by hand. `latency-on.sh -alsa` adds it, and it is
