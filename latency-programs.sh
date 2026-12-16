@@ -16,7 +16,10 @@ if ! command -v python3 >/dev/null; then
 fi
 
 exec python3 -I - <<'PY'
-import glob, json, os, re, subprocess, time
+import glob, json, os, re, subprocess, sys, time
+
+# Colours as in latency-status.sh, but only in a terminal
+GREEN, YELLOW, RESET = ("\033[0;32m", "\033[0;33m", "\033[0m") if sys.stdout.isatty() else ("", "", "")
 
 SECONDS  = 2
 CPU_PCT  = 5       # percent of one core
@@ -219,9 +222,9 @@ for name, x in apps.items():
         rows.append((score, name, ", ".join(why)))
 
 if not rows:
-    print("   ✓ Nothing stands out")
+    print(f"   {GREEN}✓ Nothing stands out{RESET}")
 else:
-    print("💡 Consider closing before recording:")
+    print(f"   {YELLOW}⚠ Consider closing before recording:{RESET}")
     for _, name, why in sorted(rows, reverse=True)[:MAX_ROWS]:
-        print(f"   {name[:28]:<28} {why}")
+        print(f"     {YELLOW}{name[:28]:<28}{RESET} {why}")
 PY
