@@ -334,3 +334,143 @@ echo "Current force-rate:    $(pw-metadata -n settings 0 2>/dev/null | grep "clo
 echo "Current force-quantum: $(pw-metadata -n settings 0 2>/dev/null | grep "clock.force-quantum" | sed -n "s/.*value:'\([^']*\)'.*/\1/p")"
 echo ""
 echo "   Run latency-off.sh when done to restore normal settings."
+
+# --- Programs worth closing ---
+# Only a suggestion, nothing is closed. Measures for 2 seconds and lists programs
+# that use noticeable CPU, memory or disk, or have an active audio stream.
+# The DAWs, the desktop and the audio system itself are left out.
+# Disk activity can only be read for your own programs.
+suggest_closing() {
+    command -v python3 >/dev/null || return 0
+    echo ""
+    echo "→ Checking which other programs are competing for resources..."
+    python3 -I - <<'PY'
+import glob, json, os, re, subprocess, time
+
+SECONDS  = 2
+CPU_PCT  = 5       # percent of one core
+MEM_MB   = 1000
+DISK_MBS = 1
+MAX_ROWS = 8
+IGNORE = re.compile(
+    r"^(reaper|bitwig|yabridge|wine"                                # DAWs and plugin hosts
+    r"|pipewire|wireplumber|pulseaudio|jackd"                       # audio system
+    r"|cosmic-|xwayland|xdg-|dbus-|systemd|\(sd-pam\)|login|greetd" # desktop and system
+    r"|gvfs|polkit|networkmanager|wpa_supplicant|system76-|sudo$)", re.I)
+INTERPRETER = re.compile(r"^(python[\d.]*|node|perl|ruby|bash|sh|dash)$")
+TICK, PAGE, ME = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE"), os.getpid()
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+def name_of(pid, comm):
+    try:
+        argv = [a for a in read(f"/proc/{pid}/cmdline").split("\0") if a]
+    except OSError:
+        argv = []
+    if comm.startswith("qemu-system"):
+        m = re.search(r"guest=([^,\0]+)", "\0".join(argv))
+        return f"VM {m.group(1)}" if m else comm
+    try:
+        exe = os.path.basename(os.readlink(f"/proc/{pid}/exe").replace(" (deleted)", ""))
+    except OSError:
+        return comm
+    if INTERPRETER.match(exe):
+        script = next((a for a in argv[1:] if not a.startswith("-")), "")
+        return os.path.basename(script) if "/" in script or "." in script else comm
+    return exe
+
+def sample():
+    procs = {}
+    for path in glob.glob("/proc/[0-9]*/stat"):
+        pid = int(path.split("/")[2])
+        try:
+            s = read(path)
+        except OSError:
+            continue
+        comm = s[s.index("(") + 1:s.rindex(")")]
+        f = s[s.rindex(")") + 2:].split()
+        if pid in (2, ME) or f[1] == "2":          # kernel threads and this check
+            continue
+        disk = None
+        try:
+            io = dict(l.split(": ") for l in read(f"/proc/{pid}/io").splitlines())
+            disk = int(io["read_bytes"]) + int(io["write_bytes"])
+        except (OSError, KeyError, ValueError):
+            pass
+        procs[pid] = (comm, f[19], int(f[11]) + int(f[12]), int(f[21]) * PAGE, disk)
+    return procs
+
+def pss(pid, rss):                                 # shared memory counted fairly
+    try:
+        m = re.search(r"^Pss:\s+(\d+)", read(f"/proc/{pid}/smaps_rollup"), re.M)
+        return int(m.group(1)) * 1024 if m else rss
+    except OSError:
+        return rss
+
+def audio_names():
+    names = set()
+    for what in ("sink-inputs", "source-outputs"):
+        try:
+            out = subprocess.run(["pactl", "-f", "json", "list", what], capture_output=True, timeout=3,
+                                 env={**os.environ, "LC_ALL": "C"}).stdout
+            for s in json.loads(out or b"[]"):
+                p = s.get("properties", {})
+                n = p.get("application.process.binary") or p.get("application.name")
+                if n and not s.get("corked"):      # corked = paused
+                    names.add(os.path.basename(n))
+        except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+            pass
+    return names
+
+t0, a = time.monotonic(), sample()
+time.sleep(SECONDS)
+b, dt = sample(), time.monotonic() - t0
+
+apps = {}
+for pid, (comm, start, cpu, rss, disk) in b.items():
+    name = name_of(pid, comm)
+    if IGNORE.match(name) or IGNORE.match(comm):
+        continue
+    app = apps.setdefault(name, {"cpu": 0.0, "rss": 0, "disk": 0.0, "audio": False, "pids": []})
+    app["rss"] += rss
+    app["pids"].append((pid, rss))
+    old = a.get(pid)
+    if old and old[1] == start:
+        app["cpu"] += (cpu - old[2]) / TICK / dt * 100
+        if disk is not None and old[4] is not None:
+            app["disk"] += (disk - old[4]) / dt / 1e6
+
+lower = {n.lower(): n for n in apps}
+for n in audio_names():
+    if IGNORE.match(n):
+        continue
+    hit = lower.get(n.lower(), n)
+    apps.setdefault(hit, {"cpu": 0.0, "rss": 0, "disk": 0.0, "audio": False, "pids": []})["audio"] = True
+if "easyeffects" in apps:                          # processes all audio while it runs
+    apps["easyeffects"]["audio"] = True
+
+rows = []
+for name, x in apps.items():
+    mem = x["rss"] / 1e6
+    if mem >= MEM_MB:
+        mem = sum(pss(p, r) for p, r in x["pids"]) / 1e6
+    why = []
+    if x["audio"]:            why.append("audio")
+    if x["cpu"] >= CPU_PCT:   why.append(f"CPU {x['cpu']:.0f}% of a core")
+    if x["disk"] >= DISK_MBS: why.append(f"disk {x['disk']:.0f} MB/s")
+    if mem >= MEM_MB:         why.append(f"{mem / 1000:.1f} GB memory")
+    if why:
+        score = 50 * x["audio"] + x["cpu"] + 5 * min(x["disk"], 20) + mem / 200
+        rows.append((score, name, ", ".join(why)))
+
+if not rows:
+    print("   ✓ Nothing stands out")
+else:
+    print("💡 Consider closing before recording:")
+    for _, name, why in sorted(rows, reverse=True)[:MAX_ROWS]:
+        print(f"   {name[:28]:<28} {why}")
+PY
+}
+suggest_closing || true

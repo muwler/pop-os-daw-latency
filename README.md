@@ -105,6 +105,11 @@ Flags apply to one run only. Running `latency-on.sh` again without a flag undoes
 | PipeWire rate and quantum | forced | automatic |
 | Deep C-states | blocked | allowed |
 
+At the end, `latency-on.sh` measures for two seconds and lists programs worth closing:
+those with an active audio stream, at least 5% of a core, 1 MB/s of disk activity or 1 GB of
+memory. It never closes anything. DAWs, the desktop and the audio system are left out. Disk
+activity is only visible for your own programs. This part needs `python3`.
+
 C-states are blocked by a small user service, `latency-cpu-dma`, that holds
 `/dev/cpu_dma_latency` open at 0. Your user needs write access to that file. On this machine
 that comes from the `audio` group.
