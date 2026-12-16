@@ -15,8 +15,8 @@
 #   WirePlumber is only restarted if the Behringer's state actually changes.
 #
 # Examples:
-#   latency-on.sh               → PipeWire, 48000/512, everything on
-#   latency-on.sh 128           → PipeWire, quantum 128
+#   latency-on.sh               → PipeWire, 48000/128, everything on
+#   latency-on.sh 256           → PipeWire, quantum 256
 #   latency-on.sh 128 44100     → PipeWire, quantum 128, rate 44100
 #   latency-on.sh -alsa         → Behringer to pure ALSA
 #   latency-on.sh -alsa -exclusive -noschedule  → everything stripped away
@@ -50,7 +50,7 @@ for arg in "$@"; do
     esac
 done
 
-QUANTUM=${POS[0]:-512}
+QUANTUM=${POS[0]:-128}
 RATE=${POS[1]:-48000}
 MS=$(awk "BEGIN {printf \"%.2f\", $QUANTUM/$RATE*1000}")
 

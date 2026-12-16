@@ -79,7 +79,8 @@ separately.
 ## 3. The scripts
 
 ```bash
-latency-on.sh 128          # PipeWire, quantum 128 (optional rate: 128 44100)
+latency-on.sh              # PipeWire, quantum 128 at 48000 Hz (the default)
+latency-on.sh 256 44100    # another quantum and, optionally, sample rate
 latency-on.sh -alsa        # interface taken out of PipeWire, for direct ALSA in the DAW
 latency-status.sh          # show the current state
 latency-off.sh             # back to normal
