@@ -18,7 +18,7 @@
 #   latency-on.sh               → PipeWire, 48000/128, everything on
 #   latency-on.sh 256           → PipeWire, quantum 256
 #   latency-on.sh 128 44100     → PipeWire, quantum 128, rate 44100
-#   latency-on.sh -alsa         → Behringer to pure ALSA
+#   latency-on.sh -alsa         → Behringer to pure ALSA, PipeWire relaxed to 1024
 #   latency-on.sh -alsa -exclusive -noschedule  → everything stripped away
 #
 # SMT (hyperthreading) is turned OFF last. Changing the governor fails on
@@ -50,7 +50,10 @@ for arg in "$@"; do
     esac
 done
 
-QUANTUM=${POS[0]:-128}
+# With -alsa the DAW bypasses PipeWire and sets its own buffer, so a small quantum would
+# only waste CPU on the other sound cards. A quantum given on the command line always wins.
+if [ "$CARD_MODE" = "alsa" ]; then DEFAULT_QUANTUM=1024; else DEFAULT_QUANTUM=128; fi
+QUANTUM=${POS[0]:-$DEFAULT_QUANTUM}
 RATE=${POS[1]:-48000}
 MS=$(awk "BEGIN {printf \"%.2f\", $QUANTUM/$RATE*1000}")
 

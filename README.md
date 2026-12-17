@@ -91,7 +91,7 @@ Run them as your normal user. They call `sudo` themselves.
 
 | Flag | Effect | Without it |
 |---|---|---|
-| `-alsa` | Interface removed from PipeWire | Interface in PipeWire |
+| `-alsa` | Interface removed from PipeWire, whose quantum defaults to 1024 to save CPU | Interface in PipeWire, quantum 128 |
 | `-noschedule` | Stops system76-scheduler | Scheduler running, DAWs excluded |
 | `-exclusive` | Turns off all other sound cards | All cards on |
 
