@@ -137,18 +137,6 @@ install -D -m 644 52-disable-hdmi.conf ~/.config/wireplumber/wireplumber.conf.d/
 systemctl --user restart wireplumber
 ```
 
-`53-thinkpad-no-ucm.conf` turns off UCM for the laptop's own sound card. With UCM the card
-has one profile for the speaker and another for headphones. `latency-off.sh` restores the
-saved profile with `pactl set-card-profile`, WirePlumber then remembers it as a manual
-choice, and headphones are no longer picked up when plugged in. Without UCM, Speaker and
-Headphones are ports on one output and switch automatically. **It also matches a PCI
-address, so change it to your own card first:**
-
-```bash
-install -D -m 644 53-thinkpad-no-ucm.conf ~/.config/wireplumber/wireplumber.conf.d/53-thinkpad-no-ucm.conf
-systemctl --user restart wireplumber
-```
-
 ## Results
 
 | Setup | Result |
@@ -187,3 +175,9 @@ Tried and removed again:
 
 If a sound card stays silent afterwards, run `latency-off.sh`. WirePlumber remembers a card
 profile that was set to `off`, even across reboots.
+
+Setting a profile with `pactl` also makes WirePlumber remember it as your own choice. On a
+laptop card with separate speaker and headphone profiles (UCM), a remembered speaker profile
+stops headphones from being picked up when they are plugged in. So `-exclusive` saves
+WirePlumber's list of remembered profiles (`~/.local/state/wireplumber/default-profile`), and
+turning the cards back on puts their entries back as they were and restarts WirePlumber.

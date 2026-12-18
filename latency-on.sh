@@ -178,9 +178,40 @@ best_profile() {   # highest-priority profile, preferably an available one (not 
         }
         END { print (bn != "" ? bn : an) }'
 }
+# pactl set-card-profile makes WirePlumber remember a profile as the user's own choice.
+# On a card with separate speaker and headphone profiles (UCM), a remembered speaker
+# profile stops the switch to headphones when they are plugged in. So cards_off saves
+# WirePlumber's list of remembered profiles, and cards_on puts each restored card's
+# entry back as it was (or removes it, if the card had none).
+WP_PROFILE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-profile"
+WP_PROFILE_BAK="$HOME/.cache/latency/default-profile.bak"
+wp_profiles_save() {
+    [ -f "$WP_PROFILE_BAK" ] && return 0   # keep the first copy, from before any card was off
+    if [ -f "$WP_PROFILE_FILE" ]; then cp "$WP_PROFILE_FILE" "$WP_PROFILE_BAK"; else : > "$WP_PROFILE_BAK"; fi
+}
+wp_profiles_restore() {   # arguments: the cards that were turned back on
+    [ -f "$WP_PROFILE_FILE" ] && [ -f "$WP_PROFILE_BAK" ] || { rm -f "$WP_PROFILE_BAK"; return 0; }
+    sleep 1   # let WirePlumber save the profile change first, so it cannot overwrite the fix
+    systemctl --user stop wireplumber
+    local tmp; tmp=$(mktemp)
+    awk -v cards="$(printf '%s\n' "$@")" -v bak="$WP_PROFILE_BAK" '
+        BEGIN {
+            n = split(cards, c, "\n"); for (i = 1; i <= n; i++) if (c[i] != "") want[c[i]] = 1
+            while ((getline l < bak) > 0) { k = substr(l, 1, index(l, "=") - 1); if (k in want) old[k] = l }
+        }
+        { k = substr($0, 1, index($0, "=") - 1) }
+        k != "" && (k in want) { if (k in old) { print old[k]; done[k] = 1 }; next }
+        { print }
+        END { for (k in old) if (!(k in done)) print old[k] }' "$WP_PROFILE_FILE" > "$tmp" \
+        && cat "$tmp" > "$WP_PROFILE_FILE"
+    rm -f "$tmp" "$WP_PROFILE_BAK"
+    systemctl --user start wireplumber
+    sleep 1   # give WirePlumber time to set the profiles up again
+}
 cards_off() {
     mkdir -p "$(dirname "$CARD_STATE_FILE")"
     touch "$CARD_STATE_FILE"
+    wp_profiles_save
     local n=0
     while IFS=$'\t' read -r card prof; do
         [ -z "$card" ] && continue
@@ -193,7 +224,7 @@ cards_off() {
     OTHER_CARDS="turned off ($n cards)"
 }
 cards_on() {
-    local n=0 card prof want
+    local n=0 card prof want restored=()
     while IFS=$'\t' read -r card prof; do
         [ -z "$card" ] && continue
         is_umc "$card" && continue
@@ -202,9 +233,10 @@ cards_on() {
         [ -f "$CARD_STATE_FILE" ] && want=$(awk -F'\t' -v c="$card" '$1==c {print $2; exit}' "$CARD_STATE_FILE")
         [ -z "$want" ] && want=$(best_profile "$card")
         [ -z "$want" ] && continue
-        pactl set-card-profile "$card" "$want" && n=$((n+1))
+        pactl set-card-profile "$card" "$want" && { n=$((n+1)); restored+=("$card"); }
     done < <(cards_active)
     rm -f "$CARD_STATE_FILE"
+    if [ ${#restored[@]} -gt 0 ]; then wp_profiles_restore "${restored[@]}"; else rm -f "$WP_PROFILE_BAK"; fi
     OTHER_CARDS="active ($n turned back on)"
 }
 
