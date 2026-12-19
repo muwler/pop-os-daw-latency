@@ -155,10 +155,22 @@ while IFS=$'\t' read -r card prof; do
 done
 [ -f "$HOME/.cache/latency/cards.state" ] && echo "   (saved profiles — latency-off.sh turns them back on)"
 
-# --- REAPER ---
+# --- DAW realtime (REAPER / Bitwig) ---
+# Lists every realtime thread (SCHED_FIFO/RR) in the DAW, grouped by name.
+# Equivalent to: ps -L -p $(pgrep -f 'reaper|Bitwig' | paste -sd,) -o rtprio,cls,comm | grep -E 'FF|RR'
+rt_threads() {
+    ps -L -p "$1" -o rtprio=,cls=,comm= 2>/dev/null | awk '
+        $2=="FF" || $2=="RR" { k = $3 " (" $2 " " $1 ")"; c[k]++ }
+        END { for (k in c) print (c[k] > 1 ? k " ×" c[k] : k) }' | sort
+}
+print_rt_list() {
+    echo "$1" | while read -r t; do echo "     $t"; done
+}
+
 echo -e "${CYAN}── REAPER ────────────────────────────────────${RESET}"
 REAPER_RT="none"
-REAPER_PID=$(pgrep -x reaper | head -1)
+REAPER_PIDS=$(pgrep -x reaper | paste -sd,)
+REAPER_PID=${REAPER_PIDS%%,*}
 if [ -z "$REAPER_PID" ]; then
     echo "   — not running"
 else
@@ -175,6 +187,31 @@ else
     else
         echo -e "   ${RED}✗ audio thread NOT realtime${RESET} ($RT_CLS, via $RT_VIA) — check exclude-daw.kdl and restart REAPER"
         REAPER_RT="bad"
+    fi
+    REAPER_LIST=$(rt_threads "$REAPER_PIDS")
+    if [ -n "$REAPER_LIST" ]; then
+        echo "   Realtime threads:"
+        print_rt_list "$REAPER_LIST"
+    else
+        echo -e "   ${YELLOW}⚠ no realtime threads at all${RESET}"
+    fi
+fi
+
+echo -e "${CYAN}── Bitwig ────────────────────────────────────${RESET}"
+BITWIG_RT="none"
+BITWIG_PIDS=$(pgrep -f -i 'bitwig' | grep -vx "$$" | paste -sd,)
+if [ -z "$BITWIG_PIDS" ]; then
+    echo "   — not running"
+else
+    BITWIG_LIST=$(rt_threads "$BITWIG_PIDS")
+    if [ -n "$BITWIG_LIST" ]; then
+        N=$(echo "$BITWIG_LIST" | awk '{ if ($NF ~ /^×[0-9]+$/ && match($NF, /[0-9]+$/)) n += substr($NF, RSTART); else n++ } END {print n}')
+        echo -e "   ${GREEN}✓ $N realtime thread(s)${RESET}"
+        print_rt_list "$BITWIG_LIST"
+        BITWIG_RT="ok"
+    else
+        echo -e "   ${RED}✗ no realtime threads${RESET} (audio engine may be stopped — or check exclude-daw.kdl and restart Bitwig)"
+        BITWIG_RT="bad"
     fi
 fi
 
@@ -223,6 +260,8 @@ if [ "$GOV" = "performance" ] && [ -n "$FORCE" ] && [ "$FORCE" != "0" ]; then
         echo -e "   ${YELLOW}${BOLD}⚠ Low latency mode active but SMT is on — run: latency-on.sh${RESET}"
     elif [ "$REAPER_RT" = "bad" ]; then
         echo -e "   ${RED}${BOLD}✗ REAPER's audio thread is not realtime — check exclude-daw.kdl and restart REAPER${RESET}"
+    elif [ "$BITWIG_RT" = "bad" ]; then
+        echo -e "   ${RED}${BOLD}✗ Bitwig has no realtime threads — check exclude-daw.kdl and restart Bitwig${RESET}"
     elif [ "$DMA_OK" = 0 ]; then
         echo -e "   ${YELLOW}${BOLD}⚠ Low latency mode active but cpu_dma_latency is not held — run: latency-on.sh${RESET}"
     elif [ "$SCHED_OK" = 0 ]; then
