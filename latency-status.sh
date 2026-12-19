@@ -156,11 +156,13 @@ done
 [ -f "$HOME/.cache/latency/cards.state" ] && echo "   (saved profiles — latency-off.sh turns them back on)"
 
 # --- DAW realtime (REAPER / Bitwig) ---
-# Lists every realtime thread (SCHED_FIFO/RR) in the DAW, grouped by name.
+# Lists every realtime thread (SCHED_FIFO/RR) in the DAW, grouped by name
+# (numbered workers such as Bitwig's audio-1..audio-16 are counted as one line).
 # Equivalent to: ps -L -p $(pgrep -f 'reaper|Bitwig' | paste -sd,) -o rtprio,cls,comm | grep -E 'FF|RR'
 rt_threads() {
     ps -L -p "$1" -o rtprio=,cls=,comm= 2>/dev/null | awk '
-        $2=="FF" || $2=="RR" { k = $3 " (" $2 " " $1 ")"; c[k]++ }
+        $2=="FF" || $2=="RR" { n = $3; sub(/-[0-9]+$/, "-*", n)   # audio-1..audio-16 -> audio-*
+                               k = n " (" $2 " " $1 ")"; c[k]++ }
         END { for (k in c) print (c[k] > 1 ? k " ×" c[k] : k) }' | sort
 }
 print_rt_list() {
